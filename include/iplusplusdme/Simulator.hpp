@@ -4,18 +4,39 @@
 //
 // Implemented commands (v1.7):
 //   Server methods (6.3.1):
-//     StartSession, EndSession, StopAllDaemons, ClearAllErrors
+//     StartSession, EndSession, StopDaemon (no-op), StopAllDaemons,
+//     AbortE (no-op), GetErrorInfo, ClearAllErrors,
+//     GetProp, GetPropE (no-op), SetProp, EnumProp, EnumAllProp
 //   DME methods (6.3.2):
 //     GetDMEVersion, GetMachineClass, Home, IsHomed, EnableUser,
-//     DisableUser, IsUserEnabled, Get, GoTo, PtMeas
-//   Properties (6.3.6 / 6.3.7):
-//     GetProp, SetProp, EnumProp, EnumAllProp
+//     DisableUser, IsUserEnabled, Get, GoTo, PtMeas,
+//     OnPtMeasReport, OnMoveReportE (no-op), GetErrStatusE, GetXtdErrStatus,
+//     Tool, FindTool, FoundTool, ChangeTool, SetTool, AlignTool,
+//     GoToPar, PtMeasPar, EnumTools, Q, ER, GetChangeToolAction,
+//     EnumToolCollection, EnumAllToolCollections, OpenToolCollection,
+//     IJKAct, PtMeasSelfCenter, PtMeasSelfCenterLocked, ReadAllTemperatures
 //   Coordinate system (6.3.3):
-//     SetCoordSystem, GetCoordSystem, SetCsyTransformation
-//
-// Vendor extensions and the more elaborate Scanning / FormTester / Rotary
-// table commands (chapters 11 - 13) are intentionally left as TODOs;
-// add handlers in the constructor following the same pattern.
+//     SetCoordSystem, GetCoordSystem, SetCsyTransformation, GetCsyTransformation,
+//     X, Y, Z, IJK, R,
+//     SaveActiveCoordSystem, LoadCoordSystem, DeleteCoordSystem,
+//     EnumCoordSystems, GetNamedCsyTransformation, SaveNamedCsyTransformation
+//   Part methods (6.4):
+//     Temperature, XpanCoefficient, Approach
+//   Tool methods (6.3.5):
+//     ScanPar, ReQualify
+//   Scanning (Ch.11):
+//     ScanOnCircle/Hint, ScanOnLine/Hint, ScanOnCurve/Density/Hint,
+//     ScanOnHelix, ScanUnknown, ScanInPlane/EndIsSphere/EndIsPlane,
+//     ScanInCyl/EndIsSphere/EndIsPlane/EndIsCyl,
+//     ScanAxialLine/Hint/EndIsSphere/EndIsPlane/EndIsCyl,
+//     ScanRadialLine/Hint/EndIsSphere/EndIsPlane/EndIsCyl,
+//     ScanSphericalSelfCenter, OnScanReport
+//     (all return UnsupportedCommand 0501 – no path planner available)
+//   Rotary Table (Ch.12):
+//     AlignPart (no-op), EnableRotaryTableVarCsy
+//   Form Tester (Ch.13):
+//     CenterPart, TiltPart, TiltCenterPart (no-op),
+//     LockAxis, LockPosition
 #pragma once
 
 #include "Server.hpp"
@@ -58,6 +79,18 @@ private:
     void onSetCoordSystem(TransactionContext&, const Method&);
     void onGetCoordSystem(TransactionContext&, const Method&);
     void onSetCsyTransformation(TransactionContext&, const Method&);
+    void onGetCsyTransformation(TransactionContext&, const Method&);
+    void onX                  (TransactionContext&, const Method&);
+    void onY                  (TransactionContext&, const Method&);
+    void onZ                  (TransactionContext&, const Method&);
+    void onIJK                (TransactionContext&, const Method&);
+    void onR                  (TransactionContext&, const Method&);
+    void onSaveActiveCoordSystem(TransactionContext&, const Method&);
+    void onLoadCoordSystem    (TransactionContext&, const Method&);
+    void onDeleteCoordSystem  (TransactionContext&, const Method&);
+    void onEnumCoordSystems   (TransactionContext&, const Method&);
+    void onGetNamedCsyTransformation(TransactionContext&, const Method&);
+    void onSaveNamedCsyTransformation(TransactionContext&, const Method&);
 
     // ---- DME Methods (6.3.2) – additional handlers ----
     void onOnPtMeasReport     (TransactionContext&, const Method&);
@@ -94,6 +127,55 @@ private:
     void onEnumProp          (TransactionContext&, const Method&);
     void onEnumAllProp       (TransactionContext&, const Method&);
 
+    // ---- 6.4 Part Methods ----
+    void onTemperature  (TransactionContext&, const Method&);
+    void onXpanCoefficient(TransactionContext&, const Method&);
+    void onApproach     (TransactionContext&, const Method&);
+
+    // ---- 6.3.5 Tool Methods (GoToPar, PtMeasPar, ScanPar per-instance) ----
+    void onScanPar      (TransactionContext&, const Method&);
+    void onReQualify    (TransactionContext&, const Method&);
+
+    // ---- Chapter 11 Scanning (all return 0501 NotImplemented) ----
+    void onScanOnCircle          (TransactionContext&, const Method&);
+    void onScanOnCircleHint      (TransactionContext&, const Method&);
+    void onScanOnLine            (TransactionContext&, const Method&);
+    void onScanOnLineHint        (TransactionContext&, const Method&);
+    void onScanOnCurve           (TransactionContext&, const Method&);
+    void onScanOnCurveDensity    (TransactionContext&, const Method&);
+    void onScanOnCurveHint       (TransactionContext&, const Method&);
+    void onScanOnHelix           (TransactionContext&, const Method&);
+    void onScanUnknown           (TransactionContext&, const Method&);
+    void onScanInPlane           (TransactionContext&, const Method&);
+    void onScanInPlaneEndIsSphere(TransactionContext&, const Method&);
+    void onScanInPlaneEndIsPlane (TransactionContext&, const Method&);
+    void onScanInCylEndIsSphere  (TransactionContext&, const Method&);
+    void onScanInCylEndIsPlane   (TransactionContext&, const Method&);
+    void onScanInCylEndIsCyl     (TransactionContext&, const Method&);
+    void onScanAxialLine         (TransactionContext&, const Method&);
+    void onScanAxialLineHint     (TransactionContext&, const Method&);
+    void onScanAxialLineEndIsSphere(TransactionContext&, const Method&);
+    void onScanAxialLineEndIsPlane(TransactionContext&, const Method&);
+    void onScanAxialLineEndIsCyl (TransactionContext&, const Method&);
+    void onScanRadialLine        (TransactionContext&, const Method&);
+    void onScanRadialLineHint    (TransactionContext&, const Method&);
+    void onScanRadialLineEndIsSphere(TransactionContext&, const Method&);
+    void onScanRadialLineEndIsPlane(TransactionContext&, const Method&);
+    void onScanRadialLineEndIsCyl(TransactionContext&, const Method&);
+    void onScanSphericalSelfCenter(TransactionContext&, const Method&);
+    void onOnScanReport          (TransactionContext&, const Method&);
+
+    // ---- Chapter 12 Rotary Table ----
+    void onAlignPart               (TransactionContext&, const Method&);
+    void onEnableRotaryTableVarCsy (TransactionContext&, const Method&);
+
+    // ---- Chapter 13 Form Tester ----
+    void onCenterPart    (TransactionContext&, const Method&);
+    void onTiltPart      (TransactionContext&, const Method&);
+    void onTiltCenterPart(TransactionContext&, const Method&);
+    void onLockAxis      (TransactionContext&, const Method&);
+    void onLockPosition  (TransactionContext&, const Method&);
+
     // ---- property helpers ----
     // Resolve a dotted property name (e.g. "Tool.PtMeasPar.Speed") to its
     // current numeric value. Returns false when the name is unknown.
@@ -110,11 +192,14 @@ private:
     // ---- machine state ----
     mutable std::mutex          stateMu_;
     std::array<double, 3>       position_{0.0, 0.0, 0.0};       // mm, X Y Z
+    std::array<double, 3>       ijk_{0.0, 0.0, 1.0};            // orientation
+    double                      rotaryR_{0.0};                  // degree
     bool                        homed_       = false;
     bool                        userEnabled_ = false;
     std::string                 activeCsy_   = "MachineCsy";
     std::map<std::string,
              std::array<double, 6>> csys_;     // 6 = (tx,ty,tz, rx,ry,rz)
+    std::map<std::string, std::array<double, 6>> namedPartCsys_;
     std::string                 machineClass_ =
         "CartCMM_ToolChanger_TouchTrigger_Fixed_Cartesian";
 
@@ -132,6 +217,10 @@ private:
     std::string              foundTool_       = "UnDefTool";
     std::string              openCollection_  = ".";
     bool                     inErrorState_    = false;
+    bool                     rotaryTableVarCsyEnabled_ = false;
+    // Ch.13 Form Tester state
+    bool                     axisLocked_      = false;
+    bool                     positionLocked_  = false;
 };
 
 } // namespace iplusplusdme

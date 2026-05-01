@@ -2,6 +2,7 @@
 #include "iplusplusdme/Simulator.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <set>
 #include <stdexcept>
@@ -57,6 +58,13 @@ Simulator::Simulator() {
     // Seed a default coordinate system.
     csys_["MachineCsy"] = {0,0,0, 0,0,0};
     csys_["PartCsy"]    = {0,0,0, 0,0,0};
+    csys_["MoveableMachineCsy"] = {0,0,0, 0,0,0};
+    csys_["MultipleArmCsy"]     = {0,0,0, 0,0,0};
+    csys_["RotaryTableVarCsy"]  = {0,0,0, 0,0,0};
+    csys_["RotaryTableFixCsy"]  = {0,0,0, 0,0,0};
+    csys_["JogDisplayCsy"]      = {0,0,0, 0,0,0};
+    csys_["JogMoveCsy"]         = {0,0,0, 0,0,0};
+    csys_["SensorCsy"]          = {0,0,0, 0,0,0};
     // Initialise default property values (spec 6.3.6 / 6.3.7 / 6.4).
     seedProperties(props_);
     // Default OnPtMeasReport format per spec 6.3.1.1.
@@ -181,6 +189,18 @@ void Simulator::registerAll() {
     BIND(SetCoordSystem);
     BIND(GetCoordSystem);
     BIND(SetCsyTransformation);
+    BIND(GetCsyTransformation);
+    BIND(X);
+    BIND(Y);
+    BIND(Z);
+    BIND(IJK);
+    BIND(R);
+    BIND(SaveActiveCoordSystem);
+    BIND(LoadCoordSystem);
+    BIND(DeleteCoordSystem);
+    BIND(EnumCoordSystems);
+    BIND(GetNamedCsyTransformation);
+    BIND(SaveNamedCsyTransformation);
     BIND(StopDaemon);
     BIND(AbortE);
     BIND(GetErrorInfo);
@@ -189,6 +209,55 @@ void Simulator::registerAll() {
     BIND(SetProp);
     BIND(EnumProp);
     BIND(EnumAllProp);
+
+    // ---- 6.4 Part Methods ----
+    BIND(Temperature);
+    BIND(XpanCoefficient);
+    BIND(Approach);
+
+    // ---- 6.3.5 Tool Methods ----
+    BIND(ScanPar);
+    BIND(ReQualify);
+
+    // ---- Chapter 11 Scanning ----
+    BIND(ScanOnCircle);
+    BIND(ScanOnCircleHint);
+    BIND(ScanOnLine);
+    BIND(ScanOnLineHint);
+    BIND(ScanOnCurve);
+    BIND(ScanOnCurveDensity);
+    BIND(ScanOnCurveHint);
+    BIND(ScanOnHelix);
+    BIND(ScanUnknown);
+    BIND(ScanInPlane);
+    BIND(ScanInPlaneEndIsSphere);
+    BIND(ScanInPlaneEndIsPlane);
+    BIND(ScanInCylEndIsSphere);
+    BIND(ScanInCylEndIsPlane);
+    BIND(ScanInCylEndIsCyl);
+    BIND(ScanAxialLine);
+    BIND(ScanAxialLineHint);
+    BIND(ScanAxialLineEndIsSphere);
+    BIND(ScanAxialLineEndIsPlane);
+    BIND(ScanAxialLineEndIsCyl);
+    BIND(ScanRadialLine);
+    BIND(ScanRadialLineHint);
+    BIND(ScanRadialLineEndIsSphere);
+    BIND(ScanRadialLineEndIsPlane);
+    BIND(ScanRadialLineEndIsCyl);
+    BIND(ScanSphericalSelfCenter);
+    BIND(OnScanReport);
+
+    // ---- Chapter 12 Rotary Table ----
+    BIND(AlignPart);
+    BIND(EnableRotaryTableVarCsy);
+
+    // ---- Chapter 13 Form Tester ----
+    BIND(CenterPart);
+    BIND(TiltPart);
+    BIND(TiltCenterPart);
+    BIND(LockAxis);
+    BIND(LockPosition);
 
     registerHandler("ClearAllErrors",
         H([this](TransactionContext& c, const Method& m){ onClearAll(c, m); }));
@@ -761,6 +830,9 @@ void Simulator::onGet(TransactionContext& ctx, const Method& m) {
         if      (n == "X") out.args = { numFrom(position_[0]) };
         else if (n == "Y") out.args = { numFrom(position_[1]) };
         else if (n == "Z") out.args = { numFrom(position_[2]) };
+        else if (n == "R") out.args = { numFrom(rotaryR_) };
+        else if (n == "IJK") out.args = { numFrom(ijk_[0]), numFrom(ijk_[1]), numFrom(ijk_[2]) };
+        else if (n == "Tool.A" || n == "Tool.B" || n == "Tool.C") out.args = { numFrom(0.0) };
         else {
             // Unknown axis - report zero rather than fail; vendors may
             // override this handler for richer behaviour.
@@ -785,6 +857,13 @@ void Simulator::onGoTo(TransactionContext& ctx, const Method& m) {
         position_[1] = numToDouble(py->args[0]);
     if (auto* pz = findProperty(m, "Z"); pz && !pz->args.empty())
         position_[2] = numToDouble(pz->args[0]);
+    if (auto* pr = findProperty(m, "R"); pr && !pr->args.empty())
+        rotaryR_ = numToDouble(pr->args[0]);
+    if (auto* pijk = findProperty(m, "IJK"); pijk && pijk->args.size() == 3) {
+        ijk_[0] = numToDouble(pijk->args[0]);
+        ijk_[1] = numToDouble(pijk->args[1]);
+        ijk_[2] = numToDouble(pijk->args[2]);
+    }
 
     // Simple machine-volume check (1000mm cube) for demonstration of the
     // "Machine limit encountered" error path (spec 6.2.3.1 example).
@@ -883,8 +962,486 @@ void Simulator::onSetCsyTransformation(TransactionContext& ctx, const Method& m)
         }
         v[i] = numToDouble(*num);
     }
+    if (v[3] < 0.0 || v[3] > 180.0) {
+        ctx.sendError(error_codes::ThetaOutOfRange, m.name);
+        return;
+    }
     std::lock_guard<std::mutex> lk(stateMu_);
     csys_[std::move(name)] = v;
+}
+
+void Simulator::onGetCsyTransformation(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* na = std::get_if<NameArg>(&m.args[0])) name = na->name;
+    else if (auto* sa = std::get_if<StringArg>(&m.args[0])) name = sa->value;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lk(stateMu_);
+    auto it = csys_.find(name);
+    if (it == csys_.end()) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    Property p;
+    p.name = "GetCsyTransformation";
+    p.args = { numFrom(it->second[0]), numFrom(it->second[1]), numFrom(it->second[2]),
+               numFrom(it->second[3]), numFrom(it->second[4]), numFrom(it->second[5]) };
+    ctx.sendData({p});
+}
+
+void Simulator::onX(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        Property p; p.name = "X"; p.args = { numFrom(position_[0]) };
+        ctx.sendData({p});
+        return;
+    }
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    auto* n = std::get_if<NumberArg>(&m.args[0]);
+    if (!n) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    position_[0] = numToDouble(*n);
+}
+
+void Simulator::onY(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        Property p; p.name = "Y"; p.args = { numFrom(position_[1]) };
+        ctx.sendData({p});
+        return;
+    }
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    auto* n = std::get_if<NumberArg>(&m.args[0]);
+    if (!n) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    position_[1] = numToDouble(*n);
+}
+
+void Simulator::onZ(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        Property p; p.name = "Z"; p.args = { numFrom(position_[2]) };
+        ctx.sendData({p});
+        return;
+    }
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    auto* n = std::get_if<NumberArg>(&m.args[0]);
+    if (!n) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    position_[2] = numToDouble(*n);
+}
+
+void Simulator::onIJK(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        Property p; p.name = "IJK";
+        p.args = { numFrom(ijk_[0]), numFrom(ijk_[1]), numFrom(ijk_[2]) };
+        ctx.sendData({p});
+        return;
+    }
+    if (m.args.size() != 3) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    auto* nx = std::get_if<NumberArg>(&m.args[0]);
+    auto* ny = std::get_if<NumberArg>(&m.args[1]);
+    auto* nz = std::get_if<NumberArg>(&m.args[2]);
+    if (!nx || !ny || !nz) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    const double i = numToDouble(*nx);
+    const double j = numToDouble(*ny);
+    const double k = numToDouble(*nz);
+    const double norm = std::sqrt(i * i + j * j + k * k);
+    if (norm <= 0.0) {
+        ctx.sendError(error_codes::VectorHasNoNorm, m.name);
+        return;
+    }
+    ijk_[0] = i / norm;
+    ijk_[1] = j / norm;
+    ijk_[2] = k / norm;
+}
+
+void Simulator::onR(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        Property p; p.name = "R"; p.args = { numFrom(rotaryR_) };
+        ctx.sendData({p});
+        return;
+    }
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    auto* n = std::get_if<NumberArg>(&m.args[0]);
+    if (!n) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    rotaryR_ = numToDouble(*n);
+}
+
+void Simulator::onSaveActiveCoordSystem(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::string saveName;
+    if (auto* sa = std::get_if<StringArg>(&m.args[0])) saveName = sa->value;
+    else if (auto* na = std::get_if<NameArg>(&m.args[0])) saveName = na->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lk(stateMu_);
+    auto it = csys_.find("PartCsy");
+    if (it == csys_.end()) {
+        ctx.sendError(error_codes::CoordSystemNotFound, m.name);
+        return;
+    }
+    namedPartCsys_[saveName] = it->second;
+}
+
+void Simulator::onLoadCoordSystem(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* sa = std::get_if<StringArg>(&m.args[0])) name = sa->value;
+    else if (auto* na = std::get_if<NameArg>(&m.args[0])) name = na->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lk(stateMu_);
+    auto it = namedPartCsys_.find(name);
+    if (it == namedPartCsys_.end()) {
+        ctx.sendError(error_codes::CoordSystemNotFound, m.name);
+        return;
+    }
+    csys_["PartCsy"] = it->second;
+}
+
+void Simulator::onDeleteCoordSystem(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* sa = std::get_if<StringArg>(&m.args[0])) name = sa->value;
+    else if (auto* na = std::get_if<NameArg>(&m.args[0])) name = na->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (namedPartCsys_.erase(name) == 0) {
+        ctx.sendError(error_codes::CoordSystemNotFound, m.name);
+    }
+}
+
+void Simulator::onEnumCoordSystems(TransactionContext& ctx, const Method&) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    for (const auto& kv : namedPartCsys_) {
+        Property p;
+        p.name = kv.first;
+        ctx.sendData({p});
+    }
+}
+
+void Simulator::onGetNamedCsyTransformation(TransactionContext& ctx,
+                                            const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* sa = std::get_if<StringArg>(&m.args[0])) name = sa->value;
+    else if (auto* na = std::get_if<NameArg>(&m.args[0])) name = na->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lk(stateMu_);
+    auto it = namedPartCsys_.find(name);
+    if (it == namedPartCsys_.end()) {
+        ctx.sendError(error_codes::CoordSystemNotFound, m.name);
+        return;
+    }
+    Property p;
+    p.name = "GetNamedCsyTransformation";
+    p.args = { numFrom(it->second[0]), numFrom(it->second[1]), numFrom(it->second[2]),
+               numFrom(it->second[3]), numFrom(it->second[4]), numFrom(it->second[5]) };
+    ctx.sendData({p});
+}
+
+void Simulator::onSaveNamedCsyTransformation(TransactionContext& ctx,
+                                             const Method& m) {
+    if (m.args.size() != 7) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* sa = std::get_if<StringArg>(&m.args[0])) name = sa->value;
+    else if (auto* na = std::get_if<NameArg>(&m.args[0])) name = na->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::array<double, 6> v{};
+    for (int i = 0; i < 6; ++i) {
+        auto* n = std::get_if<NumberArg>(&m.args[i + 1]);
+        if (!n) {
+            ctx.sendError(error_codes::BadArgument, m.name);
+            return;
+        }
+        v[i] = numToDouble(*n);
+    }
+    if (v[3] < 0.0 || v[3] > 180.0) {
+        ctx.sendError(error_codes::ThetaOutOfRange, m.name);
+        return;
+    }
+    std::lock_guard<std::mutex> lk(stateMu_);
+    namedPartCsys_[name] = v;
+}
+
+// ---------------------------------------------------------------------------
+// 6.4  Part Methods
+// These are accessible via GetProp/SetProp too, but the spec also allows
+// direct invocation as named commands.
+// ---------------------------------------------------------------------------
+
+// Temperature() -> Data(Temperature(<val>))
+// Temperature(<val>) -> Done (set)
+void Simulator::onTemperature(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        // Get
+        ctx.sendData(m.name, {{"Temperature", numFrom(props_["Part.Temperature"])}});
+    } else {
+        // Set
+        if (auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0])) {
+            if (*sp && !(*sp)->args.empty()) {
+                if (auto* n = std::get_if<NumberArg>(&(*sp)->args[0])) {
+                    props_["Part.Temperature"] = numToDouble(*n);
+                }
+            }
+        }
+        ctx.sendDone(m.name);
+    }
+}
+
+// XpanCoefficient() -> Data; XpanCoefficient(<val>) -> Done
+void Simulator::onXpanCoefficient(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        ctx.sendData(m.name, {{"XpanCoefficient", numFrom(props_["Part.XpanCoefficient"])}});
+    } else {
+        if (auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0])) {
+            if (*sp && !(*sp)->args.empty()) {
+                if (auto* n = std::get_if<NumberArg>(&(*sp)->args[0])) {
+                    props_["Part.XpanCoefficient"] = numToDouble(*n);
+                }
+            }
+        }
+        ctx.sendDone(m.name);
+    }
+}
+
+// Approach() -> Data; Approach(<val>) -> Done
+void Simulator::onApproach(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        ctx.sendData(m.name, {{"Approach", numFrom(props_["Part.Approach"])}});
+    } else {
+        if (auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0])) {
+            if (*sp && !(*sp)->args.empty()) {
+                if (auto* n = std::get_if<NumberArg>(&(*sp)->args[0])) {
+                    props_["Part.Approach"] = numToDouble(*n);
+                }
+            }
+        }
+        ctx.sendDone(m.name);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6.3.5  Tool Methods – per-instance setter/getter for ScanPar block
+// GoToPar() and PtMeasPar() are already registered; ScanPar and ReQualify
+// are the remaining tool instance methods (spec 6.3.5.3 / 6.3.5.4).
+// ---------------------------------------------------------------------------
+
+// ScanPar() / ScanPar(<...>) – mirror GoToPar pattern (no-op setter, getter
+// returns current props).
+void Simulator::onScanPar(TransactionContext& ctx, const Method& m) {
+    // Delegate to the same property-based mechanism as GoToPar/PtMeasPar.
+    // If no args → return Act values for the ScanPar block.
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (m.args.empty()) {
+        std::vector<std::pair<std::string, NumberArg>> data;
+        const std::string prefix = "Tool.ScanPar.";
+        for (const auto& kv : props_) {
+            if (hasPrefix(kv.first, prefix) && hasSuffix(kv.first, ".Act")) {
+                std::string short_name = kv.first.substr(prefix.size());
+                short_name = short_name.substr(0, short_name.size() - 4); // strip ".Act"
+                data.push_back({short_name, numFrom(kv.second)});
+            }
+        }
+        if (!data.empty()) {
+            ctx.sendData(m.name, data);
+        }
+    }
+    // Setter: silently accept (values would be applied via SetProp for full
+    // compliance; storing here is a design decision for the implementer).
+    ctx.sendDone(m.name);
+}
+
+// ReQualify() – triggers re-qualification of the active tool.
+// The simulator marks the tool as "qualified" (no physical action).
+void Simulator::onReQualify(TransactionContext& ctx, const Method& m) {
+    // No physical tool; just acknowledge.
+    ctx.sendDone(m.name);
+}
+
+// ---------------------------------------------------------------------------
+// Chapter 11  Scanning
+// None of these commands can be realistically simulated without a path
+// planner and surface model.  All return error 0501 (NotImplemented) so
+// clients see a meaningful response rather than a timeout.
+// ---------------------------------------------------------------------------
+
+static void scanningNotImplemented(TransactionContext& ctx, const Method& m) {
+    // error_codes::NotImplemented = 0501 per Errors.hpp
+    ctx.sendError(error_codes::UnsupportedCommand, m.name);
+}
+
+void Simulator::onScanOnCircle          (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnCircleHint      (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnLine            (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnLineHint        (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnCurve           (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnCurveDensity    (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnCurveHint       (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanOnHelix           (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanUnknown           (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanInPlane           (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanInPlaneEndIsSphere(TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanInPlaneEndIsPlane (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanInCylEndIsSphere  (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanInCylEndIsPlane   (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanInCylEndIsCyl     (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanAxialLine         (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanAxialLineHint     (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanAxialLineEndIsSphere(TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanAxialLineEndIsPlane(TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanAxialLineEndIsCyl (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanRadialLine        (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanRadialLineHint    (TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanRadialLineEndIsSphere(TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanRadialLineEndIsPlane(TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanRadialLineEndIsCyl(TransactionContext& c, const Method& m) { scanningNotImplemented(c, m); }
+void Simulator::onScanSphericalSelfCenter(TransactionContext& c, const Method& m){ scanningNotImplemented(c, m); }
+
+// OnScanReport – set the report format for scan results (analogous to
+// OnPtMeasReport).  No scanning implemented → just acknowledge.
+void Simulator::onOnScanReport(TransactionContext& ctx, const Method& m) {
+    ctx.sendDone(m.name);
+}
+
+// ---------------------------------------------------------------------------
+// Chapter 12  Rotary Table
+// ---------------------------------------------------------------------------
+
+// AlignPart() – physically aligns the part on the rotary table.
+// The simulator has no physical actuator; acknowledge without motion.
+void Simulator::onAlignPart(TransactionContext& ctx, const Method& m) {
+    // Design note: a real implementation would use the measured vs. nominal
+    // centre-line offset stored in props_ / csys_ to calculate a correction
+    // angle and command the rotary axis.  For now: no-op acknowledge.
+    ctx.sendDone(m.name);
+}
+
+// EnableRotaryTableVarCsy(1|0) – enables/disables variable coordinate system
+// tracking for the rotary table (spec Ch.12).
+void Simulator::onEnableRotaryTableVarCsy(TransactionContext& ctx, const Method& m) {
+    if (!m.args.empty()) {
+        if (auto* n = std::get_if<NumberArg>(&m.args[0])) {
+            std::lock_guard<std::mutex> lk(stateMu_);
+            rotaryTableVarCsyEnabled_ = (numToDouble(*n) != 0.0);
+        }
+    }
+    ctx.sendDone(m.name);
+}
+
+// ---------------------------------------------------------------------------
+// Chapter 13  Form Testers
+// ---------------------------------------------------------------------------
+
+// CenterPart() – commands the form tester to centre the part.
+// No physical actuator → acknowledge.
+void Simulator::onCenterPart(TransactionContext& ctx, const Method& m) {
+    ctx.sendDone(m.name);
+}
+
+// TiltPart(angle) – tilts the part by the given angle.
+void Simulator::onTiltPart(TransactionContext& ctx, const Method& m) {
+    ctx.sendDone(m.name);
+}
+
+// TiltCenterPart(angle) – tilt then centre.
+void Simulator::onTiltCenterPart(TransactionContext& ctx, const Method& m) {
+    ctx.sendDone(m.name);
+}
+
+// LockAxis(0|1) – locks/unlocks the probe axis.
+// When locked, GoTo/PtMeas in the locked direction should return error 0532.
+void Simulator::onLockAxis(TransactionContext& ctx, const Method& m) {
+    if (!m.args.empty()) {
+        if (auto* n = std::get_if<NumberArg>(&m.args[0])) {
+            std::lock_guard<std::mutex> lk(stateMu_);
+            axisLocked_ = (numToDouble(*n) != 0.0);
+        }
+    }
+    ctx.sendDone(m.name);
+}
+
+// LockPosition(0|1) – locks/unlocks the current position.
+void Simulator::onLockPosition(TransactionContext& ctx, const Method& m) {
+    if (!m.args.empty()) {
+        if (auto* n = std::get_if<NumberArg>(&m.args[0])) {
+            std::lock_guard<std::mutex> lk(stateMu_);
+            positionLocked_ = (numToDouble(*n) != 0.0);
+        }
+    }
+    ctx.sendDone(m.name);
 }
 
 } // namespace iplusplusdme
