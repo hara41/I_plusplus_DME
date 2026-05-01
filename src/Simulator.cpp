@@ -330,18 +330,15 @@ void Simulator::onGetErrorInfo(TransactionContext& ctx, const Method& m) {
         return;
     }
 
-    Property p;
-    p.name = "ErrorInfo";
-    // ASCII string expected by wire formatter for quoted string-like value.
-    const std::string txt = std::string(errorText(code));
-    if (txt.empty()) {
-        p.args = { NumberArg{"0"} };
-    } else {
-        // Reuse numeric slot is not possible for string payload in Property,
-        // so we expose info as code-only for this simulator implementation.
-        p.args = { NumberArg{std::to_string(code)} };
-    }
-    ctx.sendData({p});
+    // Respond in Method form so the text can be a quoted string argument
+    // (Property::args only holds NumberArg and cannot carry strings).
+    Method reply;
+    reply.name = m.name;
+    reply.args.push_back(NumberArg{std::to_string(code)});
+    const std::string_view txt = errorText(code);
+    if (!txt.empty())
+        reply.args.push_back(StringArg{std::string(txt)});
+    ctx.sendDataMethod(reply);
 }
 
 bool Simulator::getPropValue(const std::string& name, double& out) const {
@@ -648,11 +645,10 @@ void Simulator::onSetTool(TransactionContext& ctx, const Method& m) {
     onChangeTool(ctx, m);
 }
 
-void Simulator::onAlignTool(TransactionContext&, const Method&) {
-    // Design question:
-    // What alignment model should be simulated: indexed AB, continuous AB,
-    // or full ABC head? This determines valid inputs, reachable orientations,
-    // and whether 1507 must be emitted for angle tolerance failures.
+void Simulator::onAlignTool(TransactionContext& ctx, const Method& m) {
+    // The current machine class (Fixed_Cartesian) has no articulated head,
+    // so tool alignment is not supported.
+    ctx.sendError(error_codes::UnsupportedCommand, m.name);
 }
 
 void Simulator::onGoToPar(TransactionContext&, const Method&) {
@@ -730,14 +726,14 @@ void Simulator::onIJKAct(TransactionContext& ctx, const Method&) {
 }
 
 void Simulator::onPtMeasSelfCenter(TransactionContext& ctx, const Method& m) {
-    // Reuse PtMeas behaviour in this simulator.
-    onPtMeas(ctx, m);
+    std::lock_guard<std::mutex> lk(stateMu_);
+    ptMeasImpl(ctx, m);
 }
 
 void Simulator::onPtMeasSelfCenterLocked(TransactionContext& ctx,
                                          const Method& m) {
-    // Reuse PtMeas behaviour in this simulator.
-    onPtMeas(ctx, m);
+    std::lock_guard<std::mutex> lk(stateMu_);
+    ptMeasImpl(ctx, m);
 }
 
 void Simulator::onReadAllTemperatures(TransactionContext& ctx, const Method&) {
@@ -851,6 +847,16 @@ void Simulator::onGet(TransactionContext& ctx, const Method& m) {
 void Simulator::onGoTo(TransactionContext& ctx, const Method& m) {
     // Spec 6.3.2.12: Move to target. Update X/Y/Z if supplied.
     std::lock_guard<std::mutex> lk(stateMu_);
+    const bool hasXYZ = findProperty(m, "X") || findProperty(m, "Y") || findProperty(m, "Z");
+    const bool hasIJK = findProperty(m, "IJK") != nullptr;
+    if (positionLocked_ && hasXYZ) {
+        ctx.sendError(error_codes::BadLockCombinations, m.name);
+        return;
+    }
+    if (axisLocked_ && hasIJK) {
+        ctx.sendError(error_codes::BadLockCombinations, m.name);
+        return;
+    }
     if (auto* px = findProperty(m, "X"); px && !px->args.empty())
         position_[0] = numToDouble(px->args[0]);
     if (auto* py = findProperty(m, "Y"); py && !py->args.empty())
@@ -876,10 +882,13 @@ void Simulator::onGoTo(TransactionContext& ctx, const Method& m) {
     }
 }
 
-void Simulator::onPtMeas(TransactionContext& ctx, const Method& m) {
-    // Spec 6.3.2.x: simulate a probing event by reporting the target as the
-    // measured point with a small offset.
-    std::lock_guard<std::mutex> lk(stateMu_);
+// Called with stateMu_ held. Shared by onPtMeas / onPtMeasSelfCenter /
+// onPtMeasSelfCenterLocked — never acquires stateMu_ itself.
+void Simulator::ptMeasImpl(TransactionContext& ctx, const Method& m) {
+    if (positionLocked_) {
+        ctx.sendError(error_codes::BadLockCombinations, m.name);
+        return;
+    }
     if (auto* px = findProperty(m, "X"); px && !px->args.empty())
         position_[0] = numToDouble(px->args[0]);
     if (auto* py = findProperty(m, "Y"); py && !py->args.empty())
@@ -910,6 +919,11 @@ void Simulator::onPtMeas(TransactionContext& ctx, const Method& m) {
         report = {X, Y, Z};
     }
     ctx.sendData(report);
+}
+
+void Simulator::onPtMeas(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    ptMeasImpl(ctx, m);
 }
 
 // ---- coordinate systems -----------------------------------------------------

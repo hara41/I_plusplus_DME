@@ -36,6 +36,10 @@ public:
     /// Push a Data line "<tag> # X(...), Y(...), ..."
     void sendData(const std::vector<Property>& props);
 
+    /// Push a Data line in Method form: "<tag> # MethodName(arg1, arg2, ...)"
+    /// Use this when the response needs string arguments (e.g. GetErrorInfo).
+    void sendDataMethod(const Method& m);
+
     /// Equivalent of `tag ! Error(...)`. Does NOT send Done; the framework
     /// will emit Done after the handler returns.
     void sendError(const ErrorInfo& e);

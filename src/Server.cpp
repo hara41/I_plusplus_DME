@@ -14,6 +14,13 @@ void TransactionContext::sendData(const std::vector<Property>& props) {
     session_.writeLine(Formatter::formatData(tag_, props));
 }
 
+void TransactionContext::sendDataMethod(const Method& m) {
+    std::string out = Formatter::formatTag(tag_);
+    out += " # ";
+    out += Formatter::formatMethod(m);
+    session_.writeLine(out);
+}
+
 void TransactionContext::sendError(const ErrorInfo& e) {
     session_.writeLine(Formatter::formatError(tag_, e));
 }

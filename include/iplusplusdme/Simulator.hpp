@@ -180,6 +180,10 @@ private:
     // Resolve a dotted property name (e.g. "Tool.PtMeasPar.Speed") to its
     // current numeric value. Returns false when the name is unknown.
     bool getPropValue(const std::string& name, double& out) const;
+
+    // Shared PtMeas logic. Must be called with stateMu_ already held.
+    // Used by onPtMeas, onPtMeasSelfCenter, onPtMeasSelfCenterLocked.
+    void ptMeasImpl(TransactionContext&, const Method&);
     // Set a numeric property. Returns false when the name is unknown or
     // the value is read-only.
     bool setPropValue(const std::string& name, double value,
