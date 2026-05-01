@@ -1,0 +1,2 @@
+add_executable(idme_simulator main.cpp)
+target_link_libraries(idme_simulator PRIVATE iplusplusdme)

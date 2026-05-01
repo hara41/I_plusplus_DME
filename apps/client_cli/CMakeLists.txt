@@ -1,0 +1,2 @@
+add_executable(idme_client_cli main.cpp)
+target_link_libraries(idme_client_cli PRIVATE iplusplusdme)

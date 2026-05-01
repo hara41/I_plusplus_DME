@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"d:\\\\repos\\\\I_plusplus_DME\" -Recurse -Directory)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Bash(Sort-Object)",
+      "Bash(cmake --version)",
+      "Bash(cl)",
+      "PowerShell(cmake --version)",
+      "PowerShell(& \"cl.exe\" 2>&1)",
+      "Read(//c/Program Files/**)"
+    ]
+  }
+}
