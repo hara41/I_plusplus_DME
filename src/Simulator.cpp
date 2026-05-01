@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "iplusplusdme/Simulator.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <set>
 #include <stdexcept>
@@ -42,6 +43,10 @@ bool hasPrefix(const std::string& s, const std::string& p) {
 bool hasSuffix(const std::string& s, const std::string& suf) {
     return s.size() >= suf.size() &&
            s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
+}
+
+bool containsString(const std::vector<std::string>& xs, const std::string& v) {
+    return std::find(xs.begin(), xs.end(), v) != xs.end();
 }
 
 } // namespace
@@ -150,6 +155,29 @@ void Simulator::registerAll() {
     BIND(Get);
     BIND(GoTo);
     BIND(PtMeas);
+    BIND(OnPtMeasReport);
+    BIND(OnMoveReportE);
+    BIND(GetErrStatusE);
+    BIND(GetXtdErrStatus);
+    BIND(Tool);
+    BIND(FindTool);
+    BIND(FoundTool);
+    BIND(ChangeTool);
+    BIND(SetTool);
+    BIND(AlignTool);
+    BIND(GoToPar);
+    BIND(PtMeasPar);
+    BIND(EnumTools);
+    BIND(Q);
+    BIND(ER);
+    BIND(GetChangeToolAction);
+    BIND(EnumToolCollection);
+    BIND(EnumAllToolCollections);
+    BIND(OpenToolCollection);
+    BIND(IJKAct);
+    BIND(PtMeasSelfCenter);
+    BIND(PtMeasSelfCenterLocked);
+    BIND(ReadAllTemperatures);
     BIND(SetCoordSystem);
     BIND(GetCoordSystem);
     BIND(SetCsyTransformation);
@@ -454,6 +482,209 @@ void Simulator::onEnumAllProp(TransactionContext& ctx, const Method& m) {
     }
 }
 
+void Simulator::onOnPtMeasReport(TransactionContext& ctx, const Method& m) {
+    if (m.args.empty()) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    std::vector<std::string> fmt;
+    for (const auto& a : m.args) {
+        auto* sp = std::get_if<std::shared_ptr<Property>>(&a);
+        if (!sp || !*sp) {
+            ctx.sendError(error_codes::BadProperty, m.name);
+            return;
+        }
+        fmt.push_back((*sp)->name);
+    }
+    std::lock_guard<std::mutex> lk(stateMu_);
+    ptMeasReportFormat_ = std::move(fmt);
+}
+
+void Simulator::onOnMoveReportE(TransactionContext&, const Method&) {
+    // Intentionally no-op.
+    // Reason: this method creates a daemon that asynchronously pushes event
+    // reports. The current architecture has no daemon scheduler or fast queue.
+}
+
+void Simulator::onGetErrStatusE(TransactionContext& ctx, const Method&) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    Property p;
+    p.name = "ErrStatus";
+    p.args = { NumberArg{ inErrorState_ ? "1" : "0" } };
+    ctx.sendData({p});
+}
+
+void Simulator::onGetXtdErrStatus(TransactionContext& ctx, const Method&) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    Property p1; p1.name = "IsHomed";       p1.args = { NumberArg{ homed_ ? "1" : "0" } };
+    Property p2; p2.name = "IsUserEnabled"; p2.args = { NumberArg{ userEnabled_ ? "1" : "0" } };
+    ctx.sendData({p1});
+    ctx.sendData({p2});
+}
+
+void Simulator::onTool(TransactionContext&, const Method&) {
+    // Pointer-style method in the object model. No runtime side effect needed
+    // for this simulator command layer.
+}
+
+void Simulator::onFindTool(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* s = std::get_if<StringArg>(&m.args[0])) name = s->value;
+    else if (auto* n = std::get_if<NameArg>(&m.args[0])) name = n->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (!containsString(toolNames_, name)) {
+        foundTool_ = "UnDefTool";
+        ctx.sendError(error_codes::ToolNotFound, m.name);
+        return;
+    }
+    foundTool_ = std::move(name);
+}
+
+void Simulator::onFoundTool(TransactionContext& ctx, const Method& m) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (foundTool_ == "UnDefTool") {
+        ctx.sendError(error_codes::ToolNotDefined, m.name);
+    }
+}
+
+void Simulator::onChangeTool(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    std::string name;
+    if (auto* s = std::get_if<StringArg>(&m.args[0])) name = s->value;
+    else if (auto* n = std::get_if<NameArg>(&m.args[0])) name = n->name;
+    else {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::lock_guard<std::mutex> lk(stateMu_);
+    if (!containsString(toolNames_, name)) {
+        ctx.sendError(error_codes::ToolNotFound, m.name);
+        return;
+    }
+    activeTool_ = std::move(name);
+}
+
+void Simulator::onSetTool(TransactionContext& ctx, const Method& m) {
+    onChangeTool(ctx, m);
+}
+
+void Simulator::onAlignTool(TransactionContext&, const Method&) {
+    // Design question:
+    // What alignment model should be simulated: indexed AB, continuous AB,
+    // or full ABC head? This determines valid inputs, reachable orientations,
+    // and whether 1507 must be emitted for angle tolerance failures.
+}
+
+void Simulator::onGoToPar(TransactionContext&, const Method&) {
+    // Pointer-style method for parameter block access.
+}
+
+void Simulator::onPtMeasPar(TransactionContext&, const Method&) {
+    // Pointer-style method for parameter block access.
+}
+
+void Simulator::onEnumTools(TransactionContext& ctx, const Method&) {
+    std::lock_guard<std::mutex> lk(stateMu_);
+    for (const auto& t : toolNames_) {
+        Property p;
+        p.name = t;
+        ctx.sendData({p});
+    }
+}
+
+void Simulator::onQ(TransactionContext& ctx, const Method& m) {
+    ctx.sendError(error_codes::BadArgument, m.name);
+}
+
+void Simulator::onER(TransactionContext& ctx, const Method& m) {
+    ctx.sendError(error_codes::BadArgument, m.name);
+}
+
+void Simulator::onGetChangeToolAction(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+
+    // Design question:
+    // Should this simulator model MoveAuto/MoveMan paths and non-zero offsets,
+    // or always return Switch with zero offset?
+    Property p;
+    p.name = "ChangeToolAction";
+    // 0 means Switch in this simulator encoding.
+    p.args = { NumberArg{"0"}, NumberArg{"0"}, NumberArg{"0"}, NumberArg{"0"} };
+    ctx.sendData({p});
+}
+
+void Simulator::onEnumToolCollection(TransactionContext& ctx, const Method&) {
+    // Design question:
+    // Which ToolCollection hierarchy should be exposed by default?
+    // Current simulator exposes a flat root collection only.
+    Property p;
+    p.name = ".";
+    p.args = { NumberArg{"1"} }; // 1 means Collection in this simulator encoding.
+    ctx.sendData({p});
+}
+
+void Simulator::onEnumAllToolCollections(TransactionContext& ctx, const Method&) {
+    // Design question:
+    // Should repeated tool names across different collections map to shared or
+    // independent tool data instances?
+    Property p;
+    p.name = ".";
+    p.args = { NumberArg{"1"} };
+    ctx.sendData({p});
+}
+
+void Simulator::onOpenToolCollection(TransactionContext&, const Method&) {
+    // Design question:
+    // Should OpenToolCollection filter EnumTools/ChangeTool visibility by path,
+    // or remain permissive across all tools as now?
+}
+
+void Simulator::onIJKAct(TransactionContext& ctx, const Method&) {
+    Property p;
+    p.name = "IJKAct";
+    p.args = { NumberArg{"2"} }; // 2: IJK is nominal vector.
+    ctx.sendData({p});
+}
+
+void Simulator::onPtMeasSelfCenter(TransactionContext& ctx, const Method& m) {
+    // Reuse PtMeas behaviour in this simulator.
+    onPtMeas(ctx, m);
+}
+
+void Simulator::onPtMeasSelfCenterLocked(TransactionContext& ctx,
+                                         const Method& m) {
+    // Reuse PtMeas behaviour in this simulator.
+    onPtMeas(ctx, m);
+}
+
+void Simulator::onReadAllTemperatures(TransactionContext& ctx, const Method&) {
+    // Design question:
+    // Which concrete sensor identifiers should be exposed and persisted?
+    // Current simulator returns unnamed numeric channels only.
+    Property p1;
+    p1.name = "Temperature0";
+    p1.args = { NumberArg{"23.0"} };
+    Property p2;
+    p2.name = "Temperature1";
+    p2.args = { NumberArg{"23.2"} };
+    ctx.sendData({p1});
+    ctx.sendData({p2});
+}
+
 // ---- DME identity / state ---------------------------------------------------
 
 void Simulator::onGetDMEVersion(TransactionContext& ctx, const Method&) {
@@ -577,10 +808,29 @@ void Simulator::onPtMeas(TransactionContext& ctx, const Method& m) {
     if (auto* pz = findProperty(m, "Z"); pz && !pz->args.empty())
         position_[2] = numToDouble(pz->args[0]);
 
-    Property X; X.name = "X"; X.args = { numFrom(position_[0]) };
-    Property Y; Y.name = "Y"; Y.args = { numFrom(position_[1]) };
-    Property Z; Z.name = "Z"; Z.args = { numFrom(position_[2]) };
-    ctx.sendData({X, Y, Z});
+    std::vector<Property> report;
+    for (const auto& f : ptMeasReportFormat_) {
+        Property p;
+        p.name = f;
+        if (f == "X") p.args = { numFrom(position_[0]) };
+        else if (f == "Y") p.args = { numFrom(position_[1]) };
+        else if (f == "Z") p.args = { numFrom(position_[2]) };
+        else if (f == "IJK") p.args = { NumberArg{"0"}, NumberArg{"0"}, NumberArg{"1"} };
+        else if (f == "IJKAct") p.args = { NumberArg{"2"} };
+        else if (f == "Q") p.args = { NumberArg{"0"} };
+        else if (f == "ER") p.args = { NumberArg{"0"} };
+        else if (f == "R") p.args = { NumberArg{"0"} };
+        else if (f == "Tool.Alignment") p.args = { NumberArg{"0"}, NumberArg{"0"}, NumberArg{"1"} };
+        else p.args = { NumberArg{"0"} };
+        report.push_back(std::move(p));
+    }
+    if (report.empty()) {
+        Property X; X.name = "X"; X.args = { numFrom(position_[0]) };
+        Property Y; Y.name = "Y"; Y.args = { numFrom(position_[1]) };
+        Property Z; Z.name = "Z"; Z.args = { numFrom(position_[2]) };
+        report = {X, Y, Z};
+    }
+    ctx.sendData(report);
 }
 
 // ---- coordinate systems -----------------------------------------------------

@@ -59,6 +59,31 @@ private:
     void onGetCoordSystem(TransactionContext&, const Method&);
     void onSetCsyTransformation(TransactionContext&, const Method&);
 
+    // ---- DME Methods (6.3.2) – additional handlers ----
+    void onOnPtMeasReport     (TransactionContext&, const Method&);
+    void onOnMoveReportE      (TransactionContext&, const Method&);
+    void onGetErrStatusE      (TransactionContext&, const Method&);
+    void onGetXtdErrStatus    (TransactionContext&, const Method&);
+    void onTool               (TransactionContext&, const Method&);
+    void onFindTool           (TransactionContext&, const Method&);
+    void onFoundTool          (TransactionContext&, const Method&);
+    void onChangeTool         (TransactionContext&, const Method&);
+    void onSetTool            (TransactionContext&, const Method&);
+    void onAlignTool          (TransactionContext&, const Method&);
+    void onGoToPar            (TransactionContext&, const Method&);
+    void onPtMeasPar          (TransactionContext&, const Method&);
+    void onEnumTools          (TransactionContext&, const Method&);
+    void onQ                  (TransactionContext&, const Method&);
+    void onER                 (TransactionContext&, const Method&);
+    void onGetChangeToolAction(TransactionContext&, const Method&);
+    void onEnumToolCollection (TransactionContext&, const Method&);
+    void onEnumAllToolCollections(TransactionContext&, const Method&);
+    void onOpenToolCollection (TransactionContext&, const Method&);
+    void onIJKAct             (TransactionContext&, const Method&);
+    void onPtMeasSelfCenter   (TransactionContext&, const Method&);
+    void onPtMeasSelfCenterLocked(TransactionContext&, const Method&);
+    void onReadAllTemperatures(TransactionContext&, const Method&);
+
     // ---- Server Methods (6.3.1) – additional handlers ----
     void onStopDaemon        (TransactionContext&, const Method&);
     void onAbortE            (TransactionContext&, const Method&);
@@ -100,6 +125,13 @@ private:
     // Format requested by OnPtMeasReport (spec 6.3.2.6).
     // Stored as property names; default = {"X", "Y", "Z"}.
     std::vector<std::string> ptMeasReportFormat_;
+
+    // Minimal tool state for DME methods in section 6.3.2.
+    std::vector<std::string> toolNames_{"RefTool", "NoTool", "Tool1"};
+    std::string              activeTool_      = "NoTool";
+    std::string              foundTool_       = "UnDefTool";
+    std::string              openCollection_  = ".";
+    bool                     inErrorState_    = false;
 };
 
 } // namespace iplusplusdme
