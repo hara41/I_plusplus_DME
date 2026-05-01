@@ -23,7 +23,9 @@
 #include <array>
 #include <map>
 #include <mutex>
+#include <utility>
 #include <string>
+#include <vector>
 
 namespace iplusplusdme {
 
@@ -57,6 +59,29 @@ private:
     void onGetCoordSystem(TransactionContext&, const Method&);
     void onSetCsyTransformation(TransactionContext&, const Method&);
 
+    // ---- Server Methods (6.3.1) – additional handlers ----
+    void onStopDaemon        (TransactionContext&, const Method&);
+    void onAbortE            (TransactionContext&, const Method&);
+    void onGetErrorInfo      (TransactionContext&, const Method&);
+    void onGetProp           (TransactionContext&, const Method&);
+    void onGetPropE          (TransactionContext&, const Method&);
+    void onSetProp           (TransactionContext&, const Method&);
+    void onEnumProp          (TransactionContext&, const Method&);
+    void onEnumAllProp       (TransactionContext&, const Method&);
+
+    // ---- property helpers ----
+    // Resolve a dotted property name (e.g. "Tool.PtMeasPar.Speed") to its
+    // current numeric value. Returns false when the name is unknown.
+    bool getPropValue(const std::string& name, double& out) const;
+    // Set a numeric property. Returns false when the name is unknown or
+    // the value is read-only.
+    bool setPropValue(const std::string& name, double value,
+                      bool& clampedToRange);
+    // Return direct child names + types of a property node.
+    // Type is "Number" or "Property" per spec 6.3.1.12.
+    std::vector<std::pair<std::string, std::string>>
+        enumPropChildren(const std::string& node, bool recursive) const;
+
     // ---- machine state ----
     mutable std::mutex          stateMu_;
     std::array<double, 3>       position_{0.0, 0.0, 0.0};       // mm, X Y Z
@@ -67,6 +92,14 @@ private:
              std::array<double, 6>> csys_;     // 6 = (tx,ty,tz, rx,ry,rz)
     std::string                 machineClass_ =
         "CartCMM_ToolChanger_TouchTrigger_Fixed_Cartesian";
+
+    // Generic numeric property store for Tool.GoToPar / Tool.PtMeasPar etc.
+    // Keys are dotted names (e.g. "Tool.PtMeasPar.Speed.Act").
+    std::map<std::string, double> props_;
+
+    // Format requested by OnPtMeasReport (spec 6.3.2.6).
+    // Stored as property names; default = {"X", "Y", "Z"}.
+    std::vector<std::string> ptMeasReportFormat_;
 };
 
 } // namespace iplusplusdme

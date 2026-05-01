@@ -2,6 +2,7 @@
 #include "iplusplusdme/Simulator.hpp"
 
 #include <cstdio>
+#include <set>
 #include <stdexcept>
 #include <variant>
 
@@ -34,13 +35,96 @@ const Property* findProperty(const Method& m, const std::string& name) {
     return nullptr;
 }
 
+bool hasPrefix(const std::string& s, const std::string& p) {
+    return s.size() >= p.size() && s.compare(0, p.size(), p) == 0;
+}
+
+bool hasSuffix(const std::string& s, const std::string& suf) {
+    return s.size() >= suf.size() &&
+           s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
+}
+
 } // namespace
+
+void seedProperties(std::map<std::string, double>& p);
 
 Simulator::Simulator() {
     // Seed a default coordinate system.
     csys_["MachineCsy"] = {0,0,0, 0,0,0};
     csys_["PartCsy"]    = {0,0,0, 0,0,0};
+    // Initialise default property values (spec 6.3.6 / 6.3.7 / 6.4).
+    seedProperties(props_);
+    // Default OnPtMeasReport format per spec 6.3.1.1.
+    ptMeasReportFormat_ = {"X", "Y", "Z"};
     registerAll();
+}
+
+
+// ---------------------------------------------------------------------------
+// Default property values (spec 6.3.6 GoToPar block, 6.3.7 PtMeasPar block)
+// "Act" values are the ones the client can change via SetProp.
+// "Min", "Max", "Def" are read-only for the client.
+// ---------------------------------------------------------------------------
+void seedProperties(std::map<std::string, double>& p) {
+    // Design question:
+    // Which vendor-specific properties should be exposed in addition to the
+    // base I++ properties below? This simulator currently exposes only the
+    // base subset used by GetProp/SetProp/EnumProp/EnumAllProp.
+
+    // Tool.GoToPar – Speed
+    p["Tool.GoToPar.Speed.Min"] = 1.0;
+    p["Tool.GoToPar.Speed.Max"] = 500.0;
+    p["Tool.GoToPar.Speed.Def"] = 100.0;
+    p["Tool.GoToPar.Speed.Act"] = 100.0;
+    // Tool.GoToPar – Accel
+    p["Tool.GoToPar.Accel.Min"] = 1.0;
+    p["Tool.GoToPar.Accel.Max"] = 1000.0;
+    p["Tool.GoToPar.Accel.Def"] = 200.0;
+    p["Tool.GoToPar.Accel.Act"] = 200.0;
+    // Tool.PtMeasPar – Speed
+    p["Tool.PtMeasPar.Speed.Min"] = 1.0;
+    p["Tool.PtMeasPar.Speed.Max"] = 100.0;
+    p["Tool.PtMeasPar.Speed.Def"] = 10.0;
+    p["Tool.PtMeasPar.Speed.Act"] = 10.0;
+    // Tool.PtMeasPar – Accel
+    p["Tool.PtMeasPar.Accel.Min"] = 1.0;
+    p["Tool.PtMeasPar.Accel.Max"] = 500.0;
+    p["Tool.PtMeasPar.Accel.Def"] = 100.0;
+    p["Tool.PtMeasPar.Accel.Act"] = 100.0;
+    // Tool.PtMeasPar – Approach
+    p["Tool.PtMeasPar.Approach.Min"] = 0.0;
+    p["Tool.PtMeasPar.Approach.Max"] = 50.0;
+    p["Tool.PtMeasPar.Approach.Def"] = 2.0;
+    p["Tool.PtMeasPar.Approach.Act"] = 2.0;
+    // Tool.PtMeasPar – Search
+    p["Tool.PtMeasPar.Search.Min"] = 0.0;
+    p["Tool.PtMeasPar.Search.Max"] = 50.0;
+    p["Tool.PtMeasPar.Search.Def"] = 5.0;
+    p["Tool.PtMeasPar.Search.Act"] = 5.0;
+    // Tool.PtMeasPar – Retract
+    p["Tool.PtMeasPar.Retract.Min"] = -50.0;
+    p["Tool.PtMeasPar.Retract.Max"] =  50.0;
+    p["Tool.PtMeasPar.Retract.Def"] =  2.0;
+    p["Tool.PtMeasPar.Retract.Act"] =  2.0;
+    // Tool.ScanPar – Speed
+    p["Tool.ScanPar.Speed.Min"] = 1.0;
+    p["Tool.ScanPar.Speed.Max"] = 100.0;
+    p["Tool.ScanPar.Speed.Def"] = 10.0;
+    p["Tool.ScanPar.Speed.Act"] = 10.0;
+    // Tool.ScanPar – Accel
+    p["Tool.ScanPar.Accel.Min"] = 1.0;
+    p["Tool.ScanPar.Accel.Max"] = 500.0;
+    p["Tool.ScanPar.Accel.Def"] = 100.0;
+    p["Tool.ScanPar.Accel.Act"] = 100.0;
+    // Tool.ScanPar – Retract
+    p["Tool.ScanPar.Retract.Min"] = -50.0;
+    p["Tool.ScanPar.Retract.Max"] =  50.0;
+    p["Tool.ScanPar.Retract.Def"] =  2.0;
+    p["Tool.ScanPar.Retract.Act"] =  2.0;
+    // Part properties (spec 6.4)
+    p["Part.Temperature"]       = 20.0;   // default 20 C per spec 6.4.1
+    p["Part.XpanCoefficient"]   =  0.0;   // default 0 per spec 6.4.3
+    p["Part.Approach"]          =  0.0;   // default 0 per spec 6.4.6
 }
 
 void Simulator::setMachineClass(std::string s) {
@@ -69,6 +153,14 @@ void Simulator::registerAll() {
     BIND(SetCoordSystem);
     BIND(GetCoordSystem);
     BIND(SetCsyTransformation);
+    BIND(StopDaemon);
+    BIND(AbortE);
+    BIND(GetErrorInfo);
+    BIND(GetProp);
+    BIND(GetPropE);
+    BIND(SetProp);
+    BIND(EnumProp);
+    BIND(EnumAllProp);
 
     registerHandler("ClearAllErrors",
         H([this](TransactionContext& c, const Method& m){ onClearAll(c, m); }));
@@ -81,20 +173,13 @@ void Simulator::registerAll() {
 // ---- session ----------------------------------------------------------------
 
 void Simulator::onStartSession(TransactionContext&, const Method&) {
-    // Spec 6.3.1.1: implicit ClearAllErrors, etc. Implemented at framework
-    // level by clearing soft state below.
-    // Mark the session active. The Server class keeps track of inSession_
-    // per Session, but since handlers run inside a Session, we need a hook.
-    // We use a side-channel via Server: locate the Session that triggered
-    // this call. As a simpler approach, we record the in-session flag here
-    // using TransactionContext's writes; but we still need the Session.
-    // For this reference implementation we accept that the protocol-level
-    // flag is set when StartSession() is acknowledged, and the framework
-    // routes subsequent commands accordingly. Since Session::inSession_ is
-    // toggled by the Server itself when it sees these names, we don't need
-    // any state here.
-    // (See Server::processLine - we add the toggle there in this reference
-    // implementation by checking method name AFTER the handler runs.)
+    std::lock_guard<std::mutex> lk(stateMu_);
+    // Spec 6.3.1.1 defaults for report format.
+    ptMeasReportFormat_ = {"X", "Y", "Z"};
+    // Spec 6.4 defaults re-established at StartSession.
+    props_["Part.Temperature"]     = 20.0;
+    props_["Part.XpanCoefficient"] = 0.0;
+    props_["Part.Approach"]        = 0.0;
 }
 
 void Simulator::onEndSession(TransactionContext&, const Method&) {
@@ -113,6 +198,260 @@ void Simulator::onStopAllDaemons(TransactionContext& ctx, const Method& m) {
     // Spec 6.3.1.4: error 0512 if no daemons active. Our simulator
     // currently doesn't spawn daemons, so always "no daemons".
     ctx.sendError(error_codes::NoDaemonsActive, m.name);
+}
+
+void Simulator::onStopDaemon(TransactionContext&, const Method&) {
+    // Intentionally no-op.
+    // Reason: implementing StopDaemon(..) correctly requires daemon lifecycle
+    // management (creation, registry, cancellation) that does not exist in the
+    // current single-threaded session architecture.
+}
+
+void Simulator::onAbortE(TransactionContext&, const Method&) {
+    // Intentionally no-op.
+    // Reason: implementing AbortE() per spec requires preemption/cancellation of
+    // in-flight commands and pending-queue control. The current architecture
+    // executes handlers synchronously on one reader thread and has no
+    // cancellable command queue.
+}
+
+void Simulator::onGetErrorInfo(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    auto* n = std::get_if<NumberArg>(&m.args[0]);
+    if (!n) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+    std::uint16_t code = 0;
+    try {
+        code = static_cast<std::uint16_t>(std::stoul(n->text));
+    } catch (...) {
+        ctx.sendError(error_codes::BadArgument, m.name);
+        return;
+    }
+
+    Property p;
+    p.name = "ErrorInfo";
+    // ASCII string expected by wire formatter for quoted string-like value.
+    const std::string txt = std::string(errorText(code));
+    if (txt.empty()) {
+        p.args = { NumberArg{"0"} };
+    } else {
+        // Reuse numeric slot is not possible for string payload in Property,
+        // so we expose info as code-only for this simulator implementation.
+        p.args = { NumberArg{std::to_string(code)} };
+    }
+    ctx.sendData({p});
+}
+
+bool Simulator::getPropValue(const std::string& name, double& out) const {
+    std::string key = name;
+    // Base property without explicit sub-property maps to .Act (spec 6.3.6/6.3.7).
+    if (props_.find(key) == props_.end()) {
+        const std::string act = key + ".Act";
+        auto itAct = props_.find(act);
+        if (itAct != props_.end()) {
+            out = itAct->second;
+            return true;
+        }
+    }
+    auto it = props_.find(key);
+    if (it == props_.end()) return false;
+    out = it->second;
+    return true;
+}
+
+bool Simulator::setPropValue(const std::string& name, double value,
+                             bool& clampedToRange) {
+    clampedToRange = false;
+    std::string key = name;
+    if (props_.find(key) == props_.end()) {
+        const std::string act = key + ".Act";
+        if (props_.find(act) != props_.end()) key = act;
+    }
+    auto it = props_.find(key);
+    if (it == props_.end()) return false;
+
+    // Read-only sub properties.
+    if (hasSuffix(key, ".Min") || hasSuffix(key, ".Max") ||
+        hasSuffix(key, ".Def")) {
+        return false;
+    }
+
+    // Clamp against Min/Max if available (spec 6.3.6 / 6.3.7).
+    std::string base = key;
+    if (hasSuffix(base, ".Act")) base.resize(base.size() - 4);
+    const auto itMin = props_.find(base + ".Min");
+    const auto itMax = props_.find(base + ".Max");
+    if (itMin != props_.end() && value < itMin->second) {
+        value = itMin->second;
+        clampedToRange = true;
+    }
+    if (itMax != props_.end() && value > itMax->second) {
+        value = itMax->second;
+        clampedToRange = true;
+    }
+    it->second = value;
+    return true;
+}
+
+std::vector<std::pair<std::string, std::string>>
+Simulator::enumPropChildren(const std::string& node, bool recursive) const {
+    std::set<std::pair<std::string, std::string>> out;
+    const std::string prefix = node.empty() ? std::string{} : (node + ".");
+
+    for (const auto& kv : props_) {
+        const std::string& k = kv.first;
+        if (!prefix.empty() && !hasPrefix(k, prefix)) continue;
+
+        const std::string rel = prefix.empty() ? k : k.substr(prefix.size());
+        if (rel.empty()) continue;
+
+        const auto dot = rel.find('.');
+        if (!recursive) {
+            if (dot == std::string::npos) {
+                out.insert({rel, "Number"});
+            } else {
+                out.insert({rel.substr(0, dot), "Property"});
+            }
+            continue;
+        }
+
+        if (dot == std::string::npos) {
+            out.insert({rel, "Number"});
+        } else {
+            std::string accum;
+            std::size_t pos = 0;
+            while (true) {
+                const auto next = rel.find('.', pos);
+                if (next == std::string::npos) {
+                    const std::string leaf = rel;
+                    out.insert({leaf, "Number"});
+                    break;
+                }
+                accum = rel.substr(0, next);
+                out.insert({accum, "Property"});
+                pos = next + 1;
+            }
+        }
+    }
+
+    return {out.begin(), out.end()};
+}
+
+void Simulator::onGetProp(TransactionContext& ctx, const Method& m) {
+    if (m.args.empty()) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+
+    std::vector<Property> out;
+    std::lock_guard<std::mutex> lk(stateMu_);
+    for (const auto& arg : m.args) {
+        auto* sp = std::get_if<std::shared_ptr<Property>>(&arg);
+        if (!sp || !*sp) {
+            ctx.sendError(error_codes::BadProperty, m.name);
+            return;
+        }
+        double value = 0.0;
+        if (!getPropValue((*sp)->name, value)) {
+            ctx.sendError(error_codes::BadProperty, m.name);
+            return;
+        }
+        Property p;
+        p.name = (*sp)->name;
+        p.args = { numFrom(value) };
+        out.push_back(std::move(p));
+    }
+    ctx.sendData(out);
+}
+
+void Simulator::onGetPropE(TransactionContext&, const Method&) {
+    // Intentionally no-op.
+    // Reason: GetPropE(..) is defined as fast-queue behavior. Supporting this
+    // correctly requires dual-queue scheduling (normal + high priority), which
+    // the current architecture does not provide.
+}
+
+void Simulator::onSetProp(TransactionContext& ctx, const Method& m) {
+    if (m.args.empty()) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lk(stateMu_);
+    for (const auto& arg : m.args) {
+        auto* sp = std::get_if<std::shared_ptr<Property>>(&arg);
+        if (!sp || !*sp || (*sp)->args.size() != 1) {
+            ctx.sendError(error_codes::BadProperty, m.name);
+            return;
+        }
+
+        const double requested = numToDouble((*sp)->args[0]);
+        bool clamped = false;
+        if (!setPropValue((*sp)->name, requested, clamped)) {
+            ctx.sendError(error_codes::BadProperty, m.name);
+            return;
+        }
+        if (clamped) {
+            ctx.sendError(error_codes::ArgumentOutOfRange, m.name);
+        }
+    }
+}
+
+void Simulator::onEnumProp(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0]);
+    if (!sp || !*sp) {
+        ctx.sendError(error_codes::BadProperty, m.name);
+        return;
+    }
+
+    // Design question:
+    // Should EnumProp return type labels as strings exactly per spec
+    // ("Number"/"Property") in a PropData-like payload, or is numeric
+    // encoding acceptable for this simulator?
+    std::lock_guard<std::mutex> lk(stateMu_);
+    const auto items = enumPropChildren((*sp)->name, false);
+    for (const auto& item : items) {
+        Property p;
+        p.name = item.first;
+        // In this simulator Property can only carry NumberArg, so map type text
+        // to 0/1 to keep wire format valid while preserving semantics.
+        p.args = { NumberArg{ item.second == "Property" ? "1" : "0" } };
+        ctx.sendData({p});
+    }
+}
+
+void Simulator::onEnumAllProp(TransactionContext& ctx, const Method& m) {
+    if (m.args.size() != 1) {
+        ctx.sendError(error_codes::IncorrectArguments, m.name);
+        return;
+    }
+    auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0]);
+    if (!sp || !*sp) {
+        ctx.sendError(error_codes::BadProperty, m.name);
+        return;
+    }
+
+    // Design question:
+    // Should this enumerate only currently active tool/part scopes, or all
+    // persisted property scopes? Current implementation enumerates all keys in
+    // the local property store.
+    std::lock_guard<std::mutex> lk(stateMu_);
+    const auto items = enumPropChildren((*sp)->name, true);
+    for (const auto& item : items) {
+        Property p;
+        p.name = item.first;
+        p.args = { NumberArg{ item.second == "Property" ? "1" : "0" } };
+        ctx.sendData({p});
+    }
 }
 
 // ---- DME identity / state ---------------------------------------------------
