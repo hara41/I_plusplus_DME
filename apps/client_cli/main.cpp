@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Simple REPL client for the I++ DME server. Type a Method (e.g. "Home()",
 // "GoTo(X(100), Y(50))") and the client wraps it with a CommandTag, sends
 // it, and prints the resulting Ack/Data/Done/Error timeline.

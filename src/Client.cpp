@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 #include "iplusplusdme/Client.hpp"
 #include "iplusplusdme/Formatter.hpp"
 #include "iplusplusdme/Parser.hpp"

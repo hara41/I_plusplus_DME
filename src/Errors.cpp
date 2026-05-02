@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 #include "iplusplusdme/Errors.hpp"
 
 #include <cstddef>

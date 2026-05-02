@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Reference simulator implementing a "Manual Machine w. Tactile Probe" /
 // "CNC Machine w. Tactile Probe" subset (spec 5.3 / 6.3).
 //

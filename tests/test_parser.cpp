@@ -1,4 +1,4 @@
-// Minimal round-trip smoke test exercising the v1.7 examples directly from
+﻿// Minimal round-trip smoke test exercising the v1.7 examples directly from
 // the spec (sections 6.2.3.1, 6.2.4.1, 7.x).
 #include "iplusplusdme/Formatter.hpp"
 #include "iplusplusdme/Parser.hpp"

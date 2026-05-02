@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Integration test: Simulator <-> Client exercising all Simulator handlers.
 // Port 1295 is used to avoid conflicts with any running instance on 1294.
 #include "iplusplusdme/Client.hpp"

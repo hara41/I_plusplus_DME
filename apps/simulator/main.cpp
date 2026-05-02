@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Run a reference I++ DME simulator on port 1294 (override with --port).
 // Ctrl+C to terminate.
 #include "iplusplusdme/Simulator.hpp"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 #include "iplusplusdme/Simulator.hpp"
 
 #include <algorithm>
@@ -1259,17 +1259,14 @@ void Simulator::onTemperature(TransactionContext& ctx, const Method& m) {
     std::lock_guard<std::mutex> lk(stateMu_);
     if (m.args.empty()) {
         // Get
-        ctx.sendData(m.name, {{"Temperature", numFrom(props_["Part.Temperature"])}});
+        ctx.sendData({Property{"Temperature", {numFrom(props_["Part.Temperature"])}}});
     } else {
         // Set
         if (auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0])) {
             if (*sp && !(*sp)->args.empty()) {
-                if (auto* n = std::get_if<NumberArg>(&(*sp)->args[0])) {
-                    props_["Part.Temperature"] = numToDouble(*n);
-                }
+                props_["Part.Temperature"] = numToDouble((*sp)->args[0]);
             }
         }
-        ctx.sendDone(m.name);
     }
 }
 
@@ -1277,16 +1274,13 @@ void Simulator::onTemperature(TransactionContext& ctx, const Method& m) {
 void Simulator::onXpanCoefficient(TransactionContext& ctx, const Method& m) {
     std::lock_guard<std::mutex> lk(stateMu_);
     if (m.args.empty()) {
-        ctx.sendData(m.name, {{"XpanCoefficient", numFrom(props_["Part.XpanCoefficient"])}});
+        ctx.sendData({Property{"XpanCoefficient", {numFrom(props_["Part.XpanCoefficient"])}}});
     } else {
         if (auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0])) {
             if (*sp && !(*sp)->args.empty()) {
-                if (auto* n = std::get_if<NumberArg>(&(*sp)->args[0])) {
-                    props_["Part.XpanCoefficient"] = numToDouble(*n);
-                }
+                props_["Part.XpanCoefficient"] = numToDouble((*sp)->args[0]);
             }
         }
-        ctx.sendDone(m.name);
     }
 }
 
@@ -1294,16 +1288,13 @@ void Simulator::onXpanCoefficient(TransactionContext& ctx, const Method& m) {
 void Simulator::onApproach(TransactionContext& ctx, const Method& m) {
     std::lock_guard<std::mutex> lk(stateMu_);
     if (m.args.empty()) {
-        ctx.sendData(m.name, {{"Approach", numFrom(props_["Part.Approach"])}});
+        ctx.sendData({Property{"Approach", {numFrom(props_["Part.Approach"])}}});
     } else {
         if (auto* sp = std::get_if<std::shared_ptr<Property>>(&m.args[0])) {
             if (*sp && !(*sp)->args.empty()) {
-                if (auto* n = std::get_if<NumberArg>(&(*sp)->args[0])) {
-                    props_["Part.Approach"] = numToDouble(*n);
-                }
+                props_["Part.Approach"] = numToDouble((*sp)->args[0]);
             }
         }
-        ctx.sendDone(m.name);
     }
 }
 
@@ -1320,29 +1311,27 @@ void Simulator::onScanPar(TransactionContext& ctx, const Method& m) {
     // If no args → return Act values for the ScanPar block.
     std::lock_guard<std::mutex> lk(stateMu_);
     if (m.args.empty()) {
-        std::vector<std::pair<std::string, NumberArg>> data;
+        std::vector<Property> data;
         const std::string prefix = "Tool.ScanPar.";
         for (const auto& kv : props_) {
             if (hasPrefix(kv.first, prefix) && hasSuffix(kv.first, ".Act")) {
                 std::string short_name = kv.first.substr(prefix.size());
                 short_name = short_name.substr(0, short_name.size() - 4); // strip ".Act"
-                data.push_back({short_name, numFrom(kv.second)});
+                data.push_back({short_name, {numFrom(kv.second)}});
             }
         }
         if (!data.empty()) {
-            ctx.sendData(m.name, data);
+            ctx.sendData(data);
         }
     }
     // Setter: silently accept (values would be applied via SetProp for full
     // compliance; storing here is a design decision for the implementer).
-    ctx.sendDone(m.name);
 }
 
 // ReQualify() – triggers re-qualification of the active tool.
 // The simulator marks the tool as "qualified" (no physical action).
-void Simulator::onReQualify(TransactionContext& ctx, const Method& m) {
+void Simulator::onReQualify(TransactionContext& /*ctx*/, const Method& /*m*/) {
     // No physical tool; just acknowledge.
-    ctx.sendDone(m.name);
 }
 
 // ---------------------------------------------------------------------------
@@ -1386,8 +1375,7 @@ void Simulator::onScanSphericalSelfCenter(TransactionContext& c, const Method& m
 
 // OnScanReport – set the report format for scan results (analogous to
 // OnPtMeasReport).  No scanning implemented → just acknowledge.
-void Simulator::onOnScanReport(TransactionContext& ctx, const Method& m) {
-    ctx.sendDone(m.name);
+void Simulator::onOnScanReport(TransactionContext& /*ctx*/, const Method& /*m*/) {
 }
 
 // ---------------------------------------------------------------------------
@@ -1396,23 +1384,21 @@ void Simulator::onOnScanReport(TransactionContext& ctx, const Method& m) {
 
 // AlignPart() – physically aligns the part on the rotary table.
 // The simulator has no physical actuator; acknowledge without motion.
-void Simulator::onAlignPart(TransactionContext& ctx, const Method& m) {
+void Simulator::onAlignPart(TransactionContext& /*ctx*/, const Method& /*m*/) {
     // Design note: a real implementation would use the measured vs. nominal
     // centre-line offset stored in props_ / csys_ to calculate a correction
     // angle and command the rotary axis.  For now: no-op acknowledge.
-    ctx.sendDone(m.name);
 }
 
 // EnableRotaryTableVarCsy(1|0) – enables/disables variable coordinate system
 // tracking for the rotary table (spec Ch.12).
-void Simulator::onEnableRotaryTableVarCsy(TransactionContext& ctx, const Method& m) {
+void Simulator::onEnableRotaryTableVarCsy(TransactionContext& /*ctx*/, const Method& m) {
     if (!m.args.empty()) {
         if (auto* n = std::get_if<NumberArg>(&m.args[0])) {
             std::lock_guard<std::mutex> lk(stateMu_);
             rotaryTableVarCsyEnabled_ = (numToDouble(*n) != 0.0);
         }
     }
-    ctx.sendDone(m.name);
 }
 
 // ---------------------------------------------------------------------------
@@ -1421,41 +1407,36 @@ void Simulator::onEnableRotaryTableVarCsy(TransactionContext& ctx, const Method&
 
 // CenterPart() – commands the form tester to centre the part.
 // No physical actuator → acknowledge.
-void Simulator::onCenterPart(TransactionContext& ctx, const Method& m) {
-    ctx.sendDone(m.name);
+void Simulator::onCenterPart(TransactionContext& /*ctx*/, const Method& /*m*/) {
 }
 
 // TiltPart(angle) – tilts the part by the given angle.
-void Simulator::onTiltPart(TransactionContext& ctx, const Method& m) {
-    ctx.sendDone(m.name);
+void Simulator::onTiltPart(TransactionContext& /*ctx*/, const Method& /*m*/) {
 }
 
 // TiltCenterPart(angle) – tilt then centre.
-void Simulator::onTiltCenterPart(TransactionContext& ctx, const Method& m) {
-    ctx.sendDone(m.name);
+void Simulator::onTiltCenterPart(TransactionContext& /*ctx*/, const Method& /*m*/) {
 }
 
 // LockAxis(0|1) – locks/unlocks the probe axis.
 // When locked, GoTo/PtMeas in the locked direction should return error 0532.
-void Simulator::onLockAxis(TransactionContext& ctx, const Method& m) {
+void Simulator::onLockAxis(TransactionContext& /*ctx*/, const Method& m) {
     if (!m.args.empty()) {
         if (auto* n = std::get_if<NumberArg>(&m.args[0])) {
             std::lock_guard<std::mutex> lk(stateMu_);
             axisLocked_ = (numToDouble(*n) != 0.0);
         }
     }
-    ctx.sendDone(m.name);
 }
 
 // LockPosition(0|1) – locks/unlocks the current position.
-void Simulator::onLockPosition(TransactionContext& ctx, const Method& m) {
+void Simulator::onLockPosition(TransactionContext& /*ctx*/, const Method& m) {
     if (!m.args.empty()) {
         if (auto* n = std::get_if<NumberArg>(&m.args[0])) {
             std::lock_guard<std::mutex> lk(stateMu_);
             positionLocked_ = (numToDouble(*n) != 0.0);
         }
     }
-    ctx.sendDone(m.name);
 }
 
 } // namespace iplusplusdme

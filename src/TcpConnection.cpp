@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 #include "iplusplusdme/TcpConnection.hpp"
 #include "iplusplusdme/Protocol.hpp"
 
